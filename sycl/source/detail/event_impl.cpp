@@ -218,6 +218,8 @@ ur_event_handle_t event_impl::createDeviceUrEvent(device_impl &Device) {
     Desc.flags |= UR_EXP_EVENT_FLAG_ENABLE_PROFILING;
   if (MIPCEnabled)
     Desc.flags |= UR_EXP_EVENT_FLAG_IPC_EXP;
+  if (MGraphExternalMaterialized)
+    Desc.flags |= UR_EXP_EVENT_FLAG_UNPOOLED;
 
   ur_exp_event_sync_mode_desc_t SyncDesc = {};
   if (MLowPower) {
@@ -263,6 +265,21 @@ void event_impl::materializeIPCEvent() {
   setHandle(createDeviceUrEvent(Device));
   // Leaves MIsDefaultConstructed set so a later signal still runs through
   // getHandleReusable.
+}
+
+ur_event_handle_t event_impl::materializeGraphExternalEvent(queue_impl &Queue) {
+  initContextIfNeeded();
+
+  if (getHandle() == nullptr) {
+    // A newly created handle without a queue is otherwise indistinguishable
+    // from an interop event, which enqueue_signal_event rejects.
+    MGraphExternalMaterialized = true;
+    setHandle(createDeviceUrEvent(Queue.getDeviceImpl()));
+  }
+
+  // Leaves MIsDefaultConstructed set so a later signal still runs through
+  // getHandleReusable, which reuses this handle.
+  return getHandle();
 }
 
 std::pair<void *, size_t> event_impl::getOrCreateIPCHandle() {

@@ -13,6 +13,7 @@
 #include <detail/event_impl.hpp>    // for event_impl
 #include <sycl/detail/cg_types.hpp> // for CGType
 #include <sycl/detail/os_util.hpp>  // for OS utils
+#include <sycl/sycl_span.hpp>       // for span
 
 #include <fstream>      // for fstream
 #include <functional>   // for function
@@ -568,6 +569,21 @@ public:
   detail::EnqueueHostTaskData *
   addNativeHostTaskCallback(std::unique_ptr<detail::EnqueueHostTaskData> Data);
 
+  /// Keep alive for events waited on or signaled with the graph_external
+  /// property with native recording.
+  /// @param WaitEvents Events the native graph waits on.
+  /// @param SignalEvent Event the native graph signals, or nullptr.
+  void addGraphExternalEvents(
+      sycl::span<const sycl::detail::EventImplPtr> WaitEvents,
+      const sycl::detail::EventImplPtr &SignalEvent);
+
+  /// The caller must hold the graph's lock
+  /// @return Events signaled with graph_external by the native graph.
+  const std::set<sycl::detail::EventImplPtr> &
+  getGraphExternalSignalEvents() const {
+    return MGraphExternalSignalEvents;
+  }
+
 private:
   template <typename... Ts> node_impl &createNode(Ts &&...Args) {
     MNodeStorage.push_back(
@@ -642,6 +658,12 @@ private:
   /// Callback data for host tasks recorded in native recording mode.
   std::vector<std::unique_ptr<detail::EnqueueHostTaskData>>
       MNativeHostTaskCallbacks;
+
+  /// Events external to the graph which the native graph waits on.
+  std::set<sycl::detail::EventImplPtr> MGraphExternalWaitEvents;
+
+  /// Events external to the graph which the native graph signals.
+  std::set<sycl::detail::EventImplPtr> MGraphExternalSignalEvents;
 
   /// Mapping from queues to barrier nodes. For each queue the last barrier
   /// node recorded to the graph from the queue is stored.
@@ -1047,6 +1069,9 @@ private:
   /// Only valid when the original modifiable graph was created with native
   /// recording enabled
   ur_exp_executable_graph_handle_t MNativeExecutableGraphHandle = nullptr;
+
+  /// Events the native executable graph signals with graph_external.
+  std::vector<sycl::detail::EventImplPtr> MGraphExternalSignalEvents;
 
   // Stores a cache of node ids from modifiable graph nodes to the companion
   // node(s) in this graph. Used for quick access when updating this graph.

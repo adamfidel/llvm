@@ -430,7 +430,8 @@ public:
   }
 
   /// Records waits on, or a signal of, events external to the graph being
-  /// natively recorded on this queue.
+  /// natively recorded on this queue. Events which have never been signaled get
+  /// their UR handle created here so the graph can reference them.
   ///
   /// \param WaitEvents are the events the graph waits on.
   /// \param SignalEvent is the reusable event the graph signals, or nullptr.
@@ -506,6 +507,15 @@ public:
   submit_barrier_scheduler_bypass(std::vector<detail::EventImplPtr> &&DepEvents,
                                   detail::CGType BarrierType, bool EventNeeded,
                                   const EventImplPtr &EventForReuse);
+
+  /// Records graph-external waits into the natively recorded graph, bypassing
+  /// the scheduler. Must be called with the queue lock held from submit_direct.
+  ///
+  /// \param WaitEvents are the events the graph waits on.
+  /// \param QueueDepEvents are implicit queue dependencies from submit_direct.
+  void submit_barrier_graph_external_scheduler_bypass(
+      const std::vector<detail::EventImplPtr> &WaitEvents,
+      const std::vector<detail::EventImplPtr> &QueueDepEvents);
 
   /// Completes the submission of an asynchronous allocation using the scheduler
   /// bypass fast path. The allocation itself has already been enqueued to the

@@ -612,7 +612,8 @@ EventImplPtr queue_impl::submit_barrier_scheduler_bypass(
 
 void queue_impl::submit_barrier_graph_external_scheduler_bypass(
     const std::vector<detail::EventImplPtr> &WaitEvents,
-    const std::vector<detail::EventImplPtr> &QueueDepEvents) {
+    const std::vector<detail::EventImplPtr> &QueueDepEvents,
+    const EventImplPtr &SignalEvent) {
   std::vector<ur_event_handle_t> RawQueueDepEvents;
   if (!QueueDepEvents.empty())
     RawQueueDepEvents =
@@ -629,15 +630,18 @@ void queue_impl::submit_barrier_graph_external_scheduler_bypass(
   for (const EventImplPtr &Event : WaitEvents)
     RawWaitEvents.push_back(Event->materializeGraphExternalEvent(*this));
 
+  ur_event_handle_t RawSignalEvent =
+      SignalEvent ? SignalEvent->materializeGraphExternalEvent(*this) : nullptr;
+
   auto Graph = ext_oneapi_get_graph_impl();
   ur_exp_enqueue_ext_properties_t Properties{
       UR_STRUCTURE_TYPE_EXP_ENQUEUE_EXT_PROPERTIES, nullptr,
       UR_EXP_ENQUEUE_EXT_FLAG_GRAPH_EXTERNAL};
   getAdapter().call<UrApiKind::urEnqueueEventsWaitWithBarrierExt>(
       getHandleRef(), &Properties, RawWaitEvents.size(), RawWaitEvents.data(),
-      nullptr);
+      SignalEvent ? &RawSignalEvent : nullptr);
 
-  Graph->addGraphExternalEvents(WaitEvents);
+  Graph->addGraphExternalEvents(WaitEvents, SignalEvent);
 }
 
 void queue_impl::submit_barrier_graph_external_direct(
@@ -692,13 +696,9 @@ void queue_impl::submit_barrier_graph_external_direct(
                             "graph_external events are only supported "
                             "with in-order queues.");
     }
-    if (SignalEvent) {
-      throw sycl::exception(sycl::make_error_code(errc::feature_not_supported),
-                            "graph_external signal is not yet implemented.");
-    }
 
     submit_barrier_graph_external_scheduler_bypass(WaitEventImpls,
-                                                   CGData.MEvents);
+                                                   CGData.MEvents, SignalEvent);
     return {nullptr, /*SchedulerBypass*/ true};
   };
 

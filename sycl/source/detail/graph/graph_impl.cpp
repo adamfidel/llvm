@@ -716,9 +716,12 @@ sycl::detail::EnqueueHostTaskData *graph_impl::addNativeHostTaskCallback(
 }
 
 void graph_impl::addGraphExternalEvents(
-    sycl::span<const sycl::detail::EventImplPtr> WaitEvents) {
+    sycl::span<const sycl::detail::EventImplPtr> WaitEvents,
+    const sycl::detail::EventImplPtr &SignalEvent) {
   graph_impl::WriteLock Lock(MMutex);
   MGraphExternalWaitEvents.insert(WaitEvents.begin(), WaitEvents.end());
+  if (SignalEvent)
+    MGraphExternalSignalEvents.insert(SignalEvent);
 }
 
 void graph_impl::clearQueues(bool NeedsLock) {
@@ -1168,6 +1171,8 @@ exec_graph_impl::exec_graph_impl(sycl::context Context,
                 &MNativeExecutableGraphHandle);
     Adapter.checkUrResult(Result,
                           "Failed to instantiate native UR executable graph");
+    const auto &SignalEvents = GraphImpl->getGraphExternalSignalEvents();
+    MGraphExternalSignalEvents.assign(SignalEvents.begin(), SignalEvents.end());
   } else {
     // Copy nodes from GraphImpl and merge any subgraph nodes into this graph.
     duplicateNodes();
@@ -1495,6 +1500,22 @@ exec_graph_impl::enqueueNative(sycl::detail::queue_impl &Queue,
     if (MEnableProfiling) {
       NewEvent->setProfilingEnabled(MEnableProfiling);
     }
+  }
+
+  for (const EventImplPtr &Event : MGraphExternalSignalEvents) {
+    assert((!Event->getCommand() || Event->isEnqueued()) &&
+           "event of a command held by the scheduler enqueued for signaling");
+    Event->cleanupDependencyEvents();
+    if (Event->isDefaultConstructed())
+      Event->toDeviceEvent(Queue);
+    else
+      Event->setQueue(Queue);
+    Event->setWorkerQueue(Queue.weak_from_this());
+    Event->setPotentiallyNativeRecorded(
+        Queue.getContextImpl().isNativeRecordingActive());
+    Event->markAsProfilingTagEvent();
+    Event->setEnqueued();
+    Event->setStateIncomplete();
   }
   return NewEvent;
 }

@@ -508,14 +508,17 @@ public:
                                   detail::CGType BarrierType, bool EventNeeded,
                                   const EventImplPtr &EventForReuse);
 
-  /// Records graph-external waits into the natively recorded graph, bypassing
-  /// the scheduler. Must be called with the queue lock held from submit_direct.
+  /// Records graph-external waits and a signal into the natively recorded
+  /// graph, bypassing the scheduler. Must be called with the queue lock held
+  /// from submit_direct.
   ///
   /// \param WaitEvents are the events the graph waits on.
   /// \param QueueDepEvents are implicit queue dependencies from submit_direct.
+  /// \param SignalEvent is the reusable event the graph signals, or nullptr.
   void submit_barrier_graph_external_scheduler_bypass(
       const std::vector<detail::EventImplPtr> &WaitEvents,
-      const std::vector<detail::EventImplPtr> &QueueDepEvents);
+      const std::vector<detail::EventImplPtr> &QueueDepEvents,
+      const EventImplPtr &SignalEvent);
 
   /// Completes the submission of an asynchronous allocation using the scheduler
   /// bypass fast path. The allocation itself has already been enqueued to the

@@ -610,6 +610,103 @@ EventImplPtr queue_impl::submit_barrier_scheduler_bypass(
   return (DiscardEvent || EventForReuse) ? nullptr : ResEvent;
 }
 
+void queue_impl::submit_barrier_graph_external_scheduler_bypass(
+    const std::vector<detail::EventImplPtr> &WaitEvents,
+    const std::vector<detail::EventImplPtr> &QueueDepEvents,
+    const EventImplPtr &SignalEvent) {
+  std::vector<ur_event_handle_t> RawQueueDepEvents;
+  if (!QueueDepEvents.empty())
+    RawQueueDepEvents =
+        detail::Command::getUrEvents(QueueDepEvents, this, false);
+
+  if (!RawQueueDepEvents.empty()) {
+    getAdapter().call<UrApiKind::urEnqueueEventsWait>(
+        getHandleRef(), RawQueueDepEvents.size(), RawQueueDepEvents.data(),
+        nullptr);
+  }
+
+  std::vector<ur_event_handle_t> RawWaitEvents;
+  RawWaitEvents.reserve(WaitEvents.size());
+  for (const EventImplPtr &Event : WaitEvents)
+    RawWaitEvents.push_back(Event->materializeGraphExternalEvent(*this));
+
+  ur_event_handle_t RawSignalEvent =
+      SignalEvent ? SignalEvent->materializeGraphExternalEvent(*this) : nullptr;
+
+  auto Graph = ext_oneapi_get_graph_impl();
+  ur_exp_enqueue_ext_properties_t Properties{
+      UR_STRUCTURE_TYPE_EXP_ENQUEUE_EXT_PROPERTIES, nullptr,
+      UR_EXP_ENQUEUE_EXT_FLAG_GRAPH_EXTERNAL};
+  getAdapter().call<UrApiKind::urEnqueueEventsWaitWithBarrierExt>(
+      getHandleRef(), &Properties, RawWaitEvents.size(), RawWaitEvents.data(),
+      SignalEvent ? &RawSignalEvent : nullptr);
+
+  Graph->addGraphExternalEvents(WaitEvents, SignalEvent);
+}
+
+void queue_impl::submit_barrier_graph_external_direct(
+    sycl::span<const event> WaitEvents, const EventImplPtr &SignalEvent) {
+  if (!getContextImpl().supportsGraphExternalEvents()) {
+    throw sycl::exception(sycl::make_error_code(errc::feature_not_supported),
+                          "graph_external events are not supported by the "
+                          "devices of the queue's context.");
+  }
+
+  // Returning before submit_direct leaves the queue's dependencies in place.
+  if (WaitEvents.empty() && !SignalEvent)
+    return;
+
+  const char *NotEnqueuedErrorMsg =
+      "An event cannot be enqueued for signaling or waiting "
+      "behind a command which is not enqueued in the backend.";
+
+  std::vector<detail::EventImplPtr> WaitEventImpls;
+  WaitEventImpls.reserve(WaitEvents.size());
+  for (const event &Event : WaitEvents)
+    WaitEventImpls.emplace_back(detail::getSyclObjImpl(Event));
+
+  if (!detail::Scheduler::areEventsSafeForSchedulerBypass(WaitEventImpls,
+                                                          getContextImpl())) {
+    throw sycl::exception(sycl::make_error_code(errc::invalid),
+                          NotEnqueuedErrorMsg);
+  }
+
+  auto SubmitExternalFunc = [&](detail::CG::StorageInitHelper &&CGData)
+      -> std::pair<EventImplPtr, bool> {
+    if (!detail::Scheduler::areEventsSafeForSchedulerBypass(CGData.MEvents,
+                                                            getContextImpl())) {
+      throw sycl::exception(sycl::make_error_code(errc::invalid),
+                            NotEnqueuedErrorMsg);
+    }
+    if (hasCommandGraph()) {
+      throw sycl::exception(
+          sycl::make_error_code(errc::feature_not_supported),
+          "graph_external events are not supported on a queue "
+          "which is recording a non-native graph.");
+    }
+    if (!getContextImpl().isNativeRecordingActive() || !isNativeRecording()) {
+      throw sycl::exception(sycl::make_error_code(errc::invalid),
+                            "graph_external events are only supported "
+                            "with native recording.");
+    } else if (!isInOrder()) {
+      // Additional handling is required to implement support with
+      // out-of-order queue which is dependent on native recording
+      // supporting it first.
+      throw sycl::exception(sycl::make_error_code(errc::feature_not_supported),
+                            "graph_external events are only supported "
+                            "with in-order queues.");
+    }
+
+    submit_barrier_graph_external_scheduler_bypass(WaitEventImpls,
+                                                   CGData.MEvents, SignalEvent);
+    return {nullptr, /*SchedulerBypass*/ true};
+  };
+
+  submit_direct(/*CallerNeedsEvent*/ false, {}, SubmitExternalFunc,
+                SignalEvent ? CGType::Barrier : CGType::BarrierWaitlist,
+                /*InsertBarrierForInOrderCommand*/ false);
+}
+
 EventImplPtr queue_impl::submit_barrier_direct_impl(
     sycl::span<const event> DepEvents, detail::CGType BarrierType,
     const detail::code_location &CodeLoc, bool CallerNeedsEvent,

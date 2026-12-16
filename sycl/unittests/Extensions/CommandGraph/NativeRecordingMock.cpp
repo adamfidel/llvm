@@ -73,6 +73,34 @@ UrWaitLists getUrWaitLists(std::string_view EntryPoint) {
   return WaitLists;
 }
 
+std::vector<bool> getUrBarrierGraphExternalFlags() {
+  std::vector<bool> GraphExternal;
+  for (const TraceEntry &Entry : state().Trace) {
+    if (Entry.EntryPoint == "urEnqueueEventsWaitWithBarrierExt")
+      GraphExternal.push_back(Entry.Flags &
+                              UR_EXP_ENQUEUE_EXT_FLAG_GRAPH_EXTERNAL);
+  }
+  return GraphExternal;
+}
+
+ur_exp_event_flags_t getUrEventCreateFlags(ur_event_handle_t Event) {
+  auto It = state().EventCreateFlags.find(Event);
+  if (It == state().EventCreateFlags.end()) {
+    ADD_FAILURE() << "Event was not created by urEventCreateExp";
+    return 0;
+  }
+  return It->second;
+}
+
+UrOutputEvents getUrBarrierOutputEvents() {
+  UrOutputEvents OutputEvents;
+  for (const TraceEntry &Entry : state().Trace) {
+    if (Entry.EntryPoint == "urEnqueueEventsWaitWithBarrierExt")
+      OutputEvents.push_back(Entry.OutputEvent);
+  }
+  return OutputEvents;
+}
+
 namespace {
 
 // This is called after urDeviceGetInfo() to inject native recording support
@@ -96,13 +124,32 @@ ur_result_t mock_urDeviceGetInfoAfter(void *pParams) {
           state().SupportsGraphExternalEvents;
     if (*Params.ppPropSizeRet)
       **Params.ppPropSizeRet = sizeof(ur_bool_t);
+  } else if (*Params.ppropName ==
+             UR_DEVICE_INFO_PER_EVENT_PROFILING_SUPPORT_EXP) {
+    if (*Params.ppPropValue)
+      *static_cast<ur_bool_t *>(*Params.ppPropValue) =
+          state().SupportsEventProfiling;
+    if (*Params.ppPropSizeRet)
+      **Params.ppPropSizeRet = sizeof(ur_bool_t);
   }
+  return UR_RESULT_SUCCESS;
+}
+
+// Reports distinct start and end timestamps so tests can tell which one SYCL
+// returned.
+ur_result_t mock_urEventGetProfilingInfo(void *pParams) {
+  auto Params = *static_cast<ur_event_get_profiling_info_params_t *>(pParams);
+  if (*Params.ppPropValue)
+    *static_cast<uint64_t *>(*Params.ppPropValue) =
+        *Params.ppropName == UR_PROFILING_INFO_COMMAND_START ? CommandStartTime
+                                                             : CommandEndTime;
   return UR_RESULT_SUCCESS;
 }
 
 ur_result_t mock_urEventCreateExp(void *pParams) {
   auto Params = *static_cast<ur_event_create_exp_params_t *>(pParams);
   **Params.pphEvent = mock::createDummyHandle<ur_event_handle_t>();
+  state().EventCreateFlags[**Params.pphEvent] = (*Params.ppEventDesc)->flags;
   return UR_RESULT_SUCCESS;
 }
 
@@ -268,6 +315,7 @@ void registerDefaultCallbacks() {
                                           &mock_urDeviceGetInfoAfter);
 #define REPLACE_UR_ENTRY_POINT(EntryPoint)                                     \
   mock::getCallbacks().set_replace_callback(#EntryPoint, &mock_##EntryPoint)
+  REPLACE_UR_ENTRY_POINT(urEventGetProfilingInfo);
   REPLACE_UR_ENTRY_POINT(urGraphCreateExp);
   REPLACE_UR_ENTRY_POINT(urGraphDestroyExp);
   REPLACE_UR_ENTRY_POINT(urGraphSetDestructionCallbackExp);

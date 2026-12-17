@@ -83,14 +83,13 @@ Table {counter: tableNumber}. Device Support Aspect.
 
 |`aspect::ext_oneapi_graph`
 | Indicates that the device supports all the APIs described in this extension.
-// PROMOTION-OPEN: aspect::ext_oneapi_limited_graph is unclassified. With
-// executable graph update outside version 1 it distinguishes nothing in this
-// document. GROMACS queries it; GROMACS's CMake calls it "a temporary measure".
 |`aspect::ext_oneapi_limited_graph`
-| Indicates that the device supports all the APIs described in this extension
+| **TODO** what should we do with this descriptor? It's not used in this spec, but GROMACS queries it in its CMake **ENDTODO** Indicates that the device supports all the APIs described in this extension
 except for executable graph update, which is not part of this version of the
 extension. This is a temporary aspect that we intend to remove once
 devices with full graph support are more prevalent.
+
+
 
 |===
 
@@ -140,7 +139,7 @@ is run repeatedly for different inputs, this is particularly useful.
 In order to achieve the goals described in previous sections, the following
 requirements were considered:
 
-1. Ability to update parameters of the graph between submissions, without
+1. **TODO** what do do about update being deferred? **ENDTODO** Ability to update parameters of the graph between submissions, without
    changing the overall graph structure.
 2. Enable low effort porting of existing applications to use the extension.
 3. Profiling, debugging, and tracing functionality at the granularity of graph
@@ -151,12 +150,15 @@ requirements were considered:
 6. Compatible with other SYCL extensions and features, e.g. built-in kernels.
 7. Ability to record a graph with commands submitted to different devices in the
    same context.
-8. Capability to serialize graphs to a binary format which can then be
+8. **TODO** should we cut this? **ENDTODO** Capability to serialize graphs to a binary format which can then be
    de-serialized and executed. This is helpful for AOT cases where a graph
    can be created by an offline tool to be loaded and run without the end-user
    incurring the overheads of graph creation.
 9. Backend interoperability, the ability to retrieve a native graph object from
     the graph and use that in a native backend API.
+
+
+**TODO** either cut or shorten these explanations **ENDTODO**
 
 To allow for prototype implementations of this extension to be developed
 quickly for evaluation the scope of this proposal was limited to a subset
@@ -190,7 +192,7 @@ and edges they want to add to the graph.
 execution, they are added to the graph object instead, with edges captured from
 the dependencies of the command group.
 
-3. **Native recording** - An optional variant of the queue recording API in
+2a. **Native recording** - An optional variant of the queue recording API in
 which graph capture is performed directly at the backend level rather than
 through the SYCL runtime node model. Enabled by passing
 `property::graph::enable_native_recording` to the `command_graph`
@@ -321,6 +323,8 @@ automatically between two sequential command groups submitted to the in-order qu
 
 ==== Sub-Graph
 
+**TODO** should we mention interactions with native recording? **ENDTODO**
+
 A node in a graph can take the form of a nested sub-graph. This occurs when
 a command-group submission that invokes `handler::ext_oneapi_graph()` with an
 executable graph object is added to the graph as a node. The child graph node is
@@ -332,6 +336,8 @@ dependencies, such that it could be submitted in future without any side
 effects of prior uses as a sub-graph.
 
 === Node
+
+**TODO** what about native host task? **ENDTODO**
 
 // PROMOTION-OPEN: the node class members are not yet classified per
 // signature (design doc todo). They are kept because explicit graph building
@@ -1462,6 +1468,8 @@ queue is in the recording state. Queue query methods operate as usual in
 recording mode, as opposed to throwing.
 
 === Interaction With Other Extensions [[extension-interaction]]
+
+**TODO** should we include reusable events here? **ENDTODO**
 
 This section defines the interaction of `sycl_ext_oneapi_graph` with other
 extensions.

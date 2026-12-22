@@ -46,12 +46,17 @@ struct GraphState {
 
 inline constexpr uint64_t FirstGraphId = 1;
 
+// Timestamps urEventGetProfilingInfo reports for every event.
+inline constexpr uint64_t CommandStartTime = 1;
+inline constexpr uint64_t CommandEndTime = 2;
+
 inline const experimental::properties External{experimental::graph_external{}};
 
 // Singleton state the mock callbacks share.
 struct MockState {
   bool SupportsNativeRecording = true;
   bool SupportsGraphExternalEvents = true;
+  bool SupportsEventProfiling = true;
 
   std::vector<TraceEntry> Trace;
   std::unordered_map<ur_exp_graph_handle_t, GraphState> Graphs;

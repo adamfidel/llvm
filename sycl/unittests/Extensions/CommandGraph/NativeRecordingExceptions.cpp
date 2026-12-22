@@ -275,17 +275,3 @@ TEST_F(NativeRecordingTest, ExternalWaitOnHeldEventError) {
   Release.set_value();
   BlockedQueue.wait();
 }
-
-// Placeholder until signal is implemented.
-TEST_F(NativeRecordingTest, ExternalSignalNotYetImplementedError) {
-  auto Graph = makeGraph();
-  auto Event = experimental::make_event(Queue.get_context());
-
-  Graph.begin_recording(Queue);
-  std::string Message = expectFailure(
-      [&]() { experimental::enqueue_signal_event(Queue, Event, External); },
-      std::nullopt, sycl::errc::feature_not_supported);
-  EXPECT_THAT(Message, HasSubstr("not yet implemented"));
-  Graph.end_recording(Queue);
-  EXPECT_EQ(traceCount("urEnqueueEventsWaitWithBarrierExt"), 0u);
-}

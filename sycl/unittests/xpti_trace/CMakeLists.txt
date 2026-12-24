@@ -5,6 +5,8 @@ add_sycl_unittest(XptiTraceTests OBJECT
     QueueApiFailures.cpp
     NodeCreation.cpp
     QueueIDCheck.cpp
+    GraphExecution.cpp
+    ../Extensions/CommandGraph/NativeRecordingMock.cpp
 )
 target_link_libraries(XptiTraceTests-Non_Preview_Tests PRIVATE xpti xptitest_subscriber)
 if(SYCL_ENABLE_MAJOR_RELEASE_PREVIEW_LIB)

@@ -41,6 +41,11 @@ namespace detail {
 void emitInstrumentationGeneral(xpti::stream_id_t StreamID, uint64_t InstanceID,
                                 xpti_td *TraceEvent, uint16_t Type,
                                 const void *Addr);
+
+/// Adds the device metadata of \p Queue to \p TraceEvent if the detail level of
+/// the stream asks for it.
+void addDeviceMetadata(xpti_td *TraceEvent, queue_impl *Queue,
+                       xpti::stream_id_t StreamID);
 #endif
 
 class queue_impl;

@@ -24,6 +24,9 @@
 #include <detail/queue_impl.hpp>                      // for queue_impl
 #include <detail/sycl_mem_obj_t.hpp>                  // for SYCLMemObjT
 #include <detail/ur.hpp>                              // for UR APIs
+#ifdef XPTI_ENABLE_INSTRUMENTATION
+#include <detail/xpti_registry.hpp> // for XPTI_QUEUE_INSTANCE_ID_KEY
+#endif
 #include <stack>                                      // for stack
 #include <sycl/detail/common.hpp>      // for tls_code_loc_t etc..
 #include <sycl/detail/kernel_desc.hpp> // for kernel_param_kind_t
@@ -1458,6 +1461,80 @@ exec_graph_impl::enqueuePartitions(sycl::detail::queue_impl &Queue,
   return SignalEvent;
 }
 
+#ifdef XPTI_ENABLE_INSTRUMENTATION
+namespace {
+/// Reports one execution of a graph on the SYCL XPTI stream: node_create and
+/// task_begin on construction and task_end on destruction, so the pair also
+/// closes if the enqueue throws.
+class XPTIGraphExecutionScope {
+public:
+  explicit XPTIGraphExecutionScope(sycl::detail::queue_impl &Queue) {
+    if (!xptiTraceEnabled())
+      return;
+    MStreamID = sycl::detail::getActiveXPTIStreamID();
+    if (!xptiCheckTraceEnabled(MStreamID))
+      return;
+
+    sycl::detail::tls_code_loc_t Tls;
+    const sycl::detail::code_location &CodeLoc = Tls.query();
+    xpti_tracepoint_t *Tracepoint = xptiCreateTracepoint(
+        "graph_execution", CodeLoc.fileName(), CodeLoc.lineNumber(),
+        CodeLoc.columnNumber(), nullptr);
+    if (!Tracepoint)
+      return;
+    MTraceEvent.reset(Tracepoint->event_ref());
+    // Tools use kernel_name to recognize a task as a submission.
+    xpti::addMetadata(MTraceEvent.get(), "kernel_name",
+                      std::string("graph_execution"));
+    sycl::detail::addDeviceMetadata(MTraceEvent.get(), &Queue, MStreamID);
+    if (sycl::detail::GSYCLStreamDetailLevel >=
+            xpti::stream_detail_level_t::XPTI_STREAM_DETAIL_LEVEL_VERBOSE ||
+        sycl::detail::isDebugStream(MStreamID))
+      addCodeLocationMetadata(CodeLoc);
+
+    MQueueID = Queue.getQueueID();
+    MInstanceID = xptiGetUniqueId();
+    notify(xpti::trace_node_create, "command_group_node");
+    notify(xpti::trace_task_begin);
+  }
+
+  ~XPTIGraphExecutionScope() {
+    if (MTraceEvent)
+      notify(xpti::trace_task_end);
+  }
+
+  XPTIGraphExecutionScope(const XPTIGraphExecutionScope &) = delete;
+  XPTIGraphExecutionScope &operator=(const XPTIGraphExecutionScope &) = delete;
+
+private:
+  void addCodeLocationMetadata(const sycl::detail::code_location &CodeLoc) {
+    xpti_td *Event = MTraceEvent.get();
+    if (CodeLoc.functionName())
+      xpti::addMetadata(Event, "sym_function_name", CodeLoc.functionName());
+    if (CodeLoc.fileName()) {
+      xpti::addMetadata(Event, "sym_source_file_name", CodeLoc.fileName());
+      xpti::addMetadata(Event, "sym_line_no",
+                        static_cast<int>(CodeLoc.lineNumber()));
+      xpti::addMetadata(Event, "sym_column_no",
+                        static_cast<int>(CodeLoc.columnNumber()));
+    }
+  }
+
+  void notify(uint16_t Type, const char *UserData = nullptr) {
+    // Subscribers read the queue ID from TLS during the callback.
+    xpti::framework::stash_tuple QueueID(XPTI_QUEUE_INSTANCE_ID_KEY, MQueueID);
+    sycl::detail::emitInstrumentationGeneral(MStreamID, MInstanceID,
+                                             MTraceEvent.get(), Type, UserData);
+  }
+
+  sycl::detail::XPTIEventPtr MTraceEvent;
+  xpti::stream_id_t MStreamID = 0;
+  uint64_t MInstanceID = 0;
+  uint64_t MQueueID = 0;
+};
+} // namespace
+#endif
+
 EventImplPtr
 exec_graph_impl::enqueueNative(sycl::detail::queue_impl &Queue,
                                sycl::detail::CG::StorageInitHelper CGData,
@@ -1478,6 +1555,9 @@ exec_graph_impl::enqueueNative(sycl::detail::queue_impl &Queue,
   ur_event_handle_t *UrEnqueueWaitList =
       UrEnqueueWaitListSize == 0 ? nullptr : UrEventHandles.data();
   EventImplPtr NewEvent = nullptr;
+#ifdef XPTI_ENABLE_INSTRUMENTATION
+  XPTIGraphExecutionScope TraceScope(Queue);
+#endif
   if (!EventNeeded) {
     Queue.getAdapter().call<sycl::detail::UrApiKind::urEnqueueGraphExp>(
         Queue.getHandleRef(), MNativeExecutableGraphHandle,

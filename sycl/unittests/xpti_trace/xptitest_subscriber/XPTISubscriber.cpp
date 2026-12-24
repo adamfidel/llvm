@@ -27,18 +27,28 @@ XPTI_CALLBACK_API void clearAnalyzedTraceTypes() {
   GAnalyzedTraceTypes.clear();
 }
 
+static void appendPayload(xpti::trace_event_data_t *Event,
+                          std::string &Message) {
+  const xpti::payload_t *Payload = xptiQueryPayload(Event);
+  if (!Payload || !Payload->name)
+    return;
+  Message.append(std::string(";name:") + Payload->name);
+  if (Payload->source_file)
+    Message.append(std::string(";location:") + Payload->source_file + ":" +
+                   std::to_string(Payload->line_no));
+}
+
 XPTI_CALLBACK_API void testCallback(uint16_t TraceType,
                                     xpti::trace_event_data_t * /*Parent*/,
                                     xpti::trace_event_data_t *Event,
-                                    uint64_t /*Instance*/,
-                                    const void *UserData) {
+                                    uint64_t Instance, const void *UserData) {
   if (GAnalyzedTraceTypes.find(TraceType) == GAnalyzedTraceTypes.end())
     return;
 
   // Since "queue_id" is no longer a metadata item, we have to retrieve it from
   // TLS using new XPTI API
   char *Key = 0;
-  uint64_t Value;
+  uint64_t Value = 0;
   bool HaveKeyValue =
       (xptiGetStashedTuple(&Key, Value) == xpti::result_t::XPTI_RESULT_SUCCESS);
 
@@ -66,8 +76,9 @@ XPTI_CALLBACK_API void testCallback(uint16_t TraceType,
       for (const auto &Item : *Metadata) {
         std::string_view Key{xptiLookupString(Item.first)};
         if (Key == "kernel_name") {
-          GReceivedNotifications.push_back(
-              std::make_pair(TraceType, UData + std::string(Payload->name)));
+          GReceivedNotifications.push_back(std::make_pair(
+              TraceType, UData + std::string(Payload->name) +
+                             ";queue_id:" + std::to_string(Value) + ";"));
         }
       }
     } else if (UData.find("memory_transfer_node") != std::string::npos) {
@@ -124,6 +135,8 @@ XPTI_CALLBACK_API void testCallback(uint16_t TraceType,
         Message.append(std::string("task_begin:") + Key + std::string(":") +
                        std::to_string(Value));
       }
+      appendPayload(Event, Message);
+      Message.append(";instance:" + std::to_string(Instance));
       GReceivedNotifications.push_back(std::make_pair(TraceType, Message));
     }
   } else if (TraceType == xpti::trace_task_end) {
@@ -135,6 +148,8 @@ XPTI_CALLBACK_API void testCallback(uint16_t TraceType,
         Message.append(std::string("task_end:") + Key + std::string(":") +
                        std::to_string(Value));
       }
+      appendPayload(Event, Message);
+      Message.append(";instance:" + std::to_string(Instance));
       GReceivedNotifications.push_back(std::make_pair(TraceType, Message));
     }
   }

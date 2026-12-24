@@ -95,8 +95,8 @@ static size_t deviceToID(const device &Device) {
   return reinterpret_cast<size_t>(getSyclObjImpl(Device)->getHandleRef());
 }
 
-static void addDeviceMetadata(xpti_td *TraceEvent, queue_impl *Queue,
-                              xpti::stream_id_t StreamID) {
+void addDeviceMetadata(xpti_td *TraceEvent, queue_impl *Queue,
+                       xpti::stream_id_t StreamID) {
   if (detail::GSYCLStreamDetailLevel <
           xpti::stream_detail_level_t::XPTI_STREAM_DETAIL_LEVEL_NORMAL &&
       !detail::isDebugStream(StreamID))
